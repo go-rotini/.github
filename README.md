@@ -10,12 +10,12 @@ Callers use them at `@main`, from `go-rotini/.github/.github/workflows/<file>`.
 
 | Workflow | What it does | A repository calls it from |
 |---|---|---|
-| `go-ci.yml` | Runs the jobs the caller lists, each on the OSes and Go releases it names, plus dependency review and a conventional-commit check on pull requests. Its `ok` job passes when everything else did. | `ci.yml`, on push, pull request and dispatch |
+| `go-ci.yml` | Runs the jobs the caller lists, each on the OSes and Go releases it names, plus dependency review and a conventional-commit check on pull requests. A module that supports an older Go than it is developed with is also tested with that one (`go-floor`). Its `ok` job passes when everything else did. | `ci.yml`, on push, pull request and dispatch |
 | `go-release.yml` | Releases from conventional commits with semantic-release, with an attested SBOM. | `release.yml`, when CI completes on main |
 | `go-codeql.yml` | CodeQL analysis. | `codeql.yml` |
 | `go-vuln.yml` | `make vuln` and `make vuln-tools`. | `vuln.yml`, weekly |
 | `go-fuzz-nightly.yml` | Each fuzz target for ten minutes. | `fuzz-nightly.yml`, nightly |
-| `go-tools-upgrade.yml` | Moves go.mod's toolchain line to its newest patch release and runs `make tools-upgrade`; commits to main when `make lint` passes, else opens an issue. | `tools-upgrade.yml`, weekly |
+| `go-tools-upgrade.yml` | Moves go.mod's toolchain line to the newest stable Go and runs `make tools-upgrade` with it; commits to main when `make lint` and `make test` pass, else opens an issue. The go line, the oldest Go a module supports, only moves by hand. | `tools-upgrade.yml`, weekly |
 | `auto-merge.yml` | Merges a pull request once CI passes on it, when it is a grouped minor or patch Dependabot update or a go-rotini owner enabled auto-merge on it. | `auto-merge.yml`, when CI completes and when auto-merge is enabled |
 
 Each file's header lists its inputs. Go comes from the caller's go.mod (its toolchain line)

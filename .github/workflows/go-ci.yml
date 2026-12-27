@@ -1,6 +1,8 @@
 # CI for a go-rotini module. The calling repository lists its jobs; each runs one script on
 # each OS (and Go release) it names. Pull requests also get dependency review and a
-# conventional-commit check. The last job, ok, passes only when every other job passed or was
+# conventional-commit check. A module whose go line names an older Go release than its toolchain
+# line gets one more job, go-floor: it builds, vets and tests with that older release, which is
+# the oldest one users may have. The last job, ok, passes only when every other job passed or was
 # skipped, so it is the one check to require or wait on.
 #
 #   jobs:
@@ -47,6 +49,13 @@ on:
         default: |
           go.sum
           tools.sum
+      floor-run:
+        description: The bash script the go-floor job runs. Empty leaves the job out.
+        type: string
+        default: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
 
 permissions:
   contents: read
@@ -57,13 +66,24 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Expand each job across its OSes and Go releases
         id: plan
         env:
           JOBS: ${{ inputs.jobs }}
+          FLOOR_RUN: ${{ inputs.floor-run }}
         run: |
-          matrix=$(printf '%s' "$JOBS" | yq -o=json -I=0 '.' | jq -c '
-            [ .[] as $j
+          # The Go release a line of go.mod names, without the patch: 1.26.
+          release() { awk -v key="$1" '$1 == key { print $2 }' go.mod | sed -E 's/^(go)?([0-9]+\.[0-9]+).*/\2/'; }
+          floor=$(release go)
+          toolchain=$(release toolchain)
+          if [ -z "$FLOOR_RUN" ] || [ -z "$toolchain" ] || [ "$floor" = "$toolchain" ]; then
+            floor=""
+          fi
+          matrix=$(printf '%s' "$JOBS" | yq -o=json -I=0 '.' | jq -c --arg floor "$floor" --arg run "$FLOOR_RUN" '
+            . + (if $floor == "" then [] else [{ name: "go-floor", run: $run, go: ["\($floor).x"] }] end)
+            | [ .[] as $j
               | ($j.os // ["ubuntu-latest"]) as $oses
               | ($j.go // [""]) as $gos
               | $oses[] as $os | $gos[] as $go

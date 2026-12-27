@@ -41,8 +41,8 @@ permissions:
 jobs:
   upgrade:
     runs-on: ubuntu-latest
+    # GH_TOKEN is set only for the steps that call gh: the tools and the tests don't get one.
     env:
-      GH_TOKEN: ${{ github.token }}
       CHECK: ${{ inputs.check }}
       ISSUE_TITLE: The weekly tools upgrade needs attention
     steps:
@@ -138,6 +138,7 @@ jobs:
       - name: Commit to main
         if: steps.diff.outputs.changed == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           SUMMARY: ${{ steps.diff.outputs.summary }}
         run: |
           git commit -am "build(tools): upgrade the toolchain and development tools" -m "$SUMMARY"
@@ -151,6 +152,7 @@ jobs:
       - name: Keep the attempt and open an issue
         if: failure() && (steps.tools.outcome == 'failure' || steps.check.outcome == 'failure')
         env:
+          GH_TOKEN: ${{ github.token }}
           FAILED: ${{ steps.tools.outcome == 'failure' && 'make tools-upgrade' || inputs.check }}
           SUMMARY: ${{ steps.diff.outputs.summary }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

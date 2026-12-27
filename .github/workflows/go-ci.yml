@@ -20,7 +20,7 @@
 # A job's keys:
 #   name      the job's name (required)
 #   run       the bash script it runs (required)
-#   os        runners, default ["ubuntu-latest"]
+#   os        runners, default ["ubuntu-latest"]; macos-latest runs on the macos-runner input
 #   go        Go releases for setup-go, such as ["stable"]; "" or unset is the workflow's Go
 #   go-file   a go.mod-style file to read the Go release from, instead of the workflow's
 #   lf        check out with LF line endings on every OS (golden files that compare bytes)
@@ -56,6 +56,13 @@ on:
           go build ./...
           go vet ./...
           go test -count=1 ./...
+      # macos-latest is Apple silicon, which GitHub has been short of since November 2026: jobs
+      # wait 15 minutes for a machine and are then dropped. Its Intel machines are a separate
+      # pool. Set this back to macos-latest once Apple silicon starts promptly again.
+      macos-runner:
+        description: The runner a job gets when it asks for macos-latest.
+        type: string
+        default: macos-15-intel
 
 permissions:
   contents: read
@@ -73,6 +80,7 @@ jobs:
         env:
           JOBS: ${{ inputs.jobs }}
           FLOOR_RUN: ${{ inputs.floor-run }}
+          MACOS_RUNNER: ${{ inputs.macos-runner }}
         run: |
           # The Go release a line of go.mod names, without the patch: 1.26.
           release() { awk -v key="$1" '$1 == key { print $2 }' go.mod | sed -E 's/^(go)?([0-9]+\.[0-9]+).*/\2/'; }
@@ -81,7 +89,7 @@ jobs:
           if [ -z "$FLOOR_RUN" ] || [ -z "$toolchain" ] || [ "$floor" = "$toolchain" ]; then
             floor=""
           fi
-          matrix=$(printf '%s' "$JOBS" | yq -o=json -I=0 '.' | jq -c --arg floor "$floor" --arg run "$FLOOR_RUN" '
+          matrix=$(printf '%s' "$JOBS" | yq -o=json -I=0 '.' | jq -c --arg floor "$floor" --arg run "$FLOOR_RUN" --arg macos "$MACOS_RUNNER" '
             . + (if $floor == "" then [] else [{ name: "go-floor", run: $run, go: ["\($floor).x"] }] end)
             | [ .[] as $j
               | ($j.os // ["ubuntu-latest"]) as $oses
@@ -91,7 +99,8 @@ jobs:
                     + (if ($oses | length) > 1 then [$os] else [] end)
                     + (if ($gos | length) > 1 then [if $go == "" then "go.mod" else $go end] else [] end)
                     | if length == 1 then .[0] else "\(.[0]) (\(.[1:] | join(", ")))" end),
-                  name: $j.name, run: $j.run, os: $os, go: $go,
+                  name: $j.name, run: $j.run, go: $go,
+                  runner: (if $os == "macos-latest" then $macos else $os end),
                   "go-file": ($j["go-file"] // ""),
                   lf: ($j.lf // false),
                   artifact: (if $os == $oses[0] and $go == $gos[0] then ($j.artifact // "") else "" end),
@@ -108,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     defaults:
       run:
@@ -200,6 +209,8 @@ jobs:
             exit 1
           fi
 
+  # Anything but success or skipped fails it. A job that never got a machine counts as abandoned,
+  # which is neither a failure nor cancelled.
   ok:
     needs: [plan, run, dependency-review, commitlint]
     if: always()
@@ -210,7 +221,7 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if printf '%s' "$RESULTS" | jq -e 'any(. == "failure" or . == "cancelled")' > /dev/null; then
-            echo "::error::a CI job failed or was cancelled"
+          if printf '%s' "$RESULTS" | jq -e 'any(. != "success" and . != "skipped")' > /dev/null; then
+            echo "::error::a CI job failed, was cancelled or never ran"
             exit 1
           fi
